@@ -162,12 +162,13 @@ def run(argv):
     extra["统计区间"] = [start, end]
     essay = ""
     if a.ai:
-        from review import letter_stats
+        from review import letter_stats, edit_rows
         w = writer(a, root/"cache")
         try:
             if not a.reuse:
                 print("摘要模型", w.model)
                 rows = w.summarize(chats, a.workers, a.focus/100)
+            edit_rows(rows)
             topics(rows, extra)
             print("写信模型", w.letter_model, "已导入往年信件" if previous else "仅使用本期数据")
             essay = w.report(letter_stats(label, stats, extra, rows), rows, previous)

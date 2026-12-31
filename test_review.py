@@ -214,3 +214,27 @@ class TestReview(unittest.TestCase):
         self.assertIn("higher",lines[0])
         self.assertNotIn("older",lines[0])
         self.assertEqual(measure(chats)[0]["提问"],3)
+
+    def test_summary_editorial_boundary(self):
+        from review import editorial_text, edit_rows
+        for s in ["询问挂载目录未显示的原因。","查阅多篇文献，未发现直接证据。","询问文件是否属于临时文件。",
+                  "讨论时间不足时的排练安排。","询问网络故障，无法连接服务器。"]:
+            self.assertEqual(editorial_text(s),s)
+        row=dict(summary="查询支行归属，属一次性查词问答，无长期项目或持续兴趣证据。",
+                 detail="整理演出报道。但用户尚未提供现场经过，因此只能据此判断写作方向，不能推断演出效果。",
+                 group_detail="比较通知的两版措辞。", score=1, important=False)
+        edit_rows([row])
+        self.assertEqual(row["summary"],"查询支行归属。")
+        self.assertEqual(row["detail"],"整理演出报道。")
+        self.assertEqual(row["group_detail"],"比较通知的两版措辞。")
+        self.assertEqual(row["score"],1)
+
+    def test_all_redacted_skips_model(self):
+        c = sample(text="姓名：测试")
+        c["messages"].append(sample(text="病案号：测试")["messages"][0])
+        w = Writer("dummy","https://example.invalid","test",32768,self.root,False)
+        self.addCleanup(w.client.close)
+        w.ask = Mock(side_effect=AssertionError("unexpected model call"))
+        rows = w.summarize([c],1,.15)
+        w.ask.assert_not_called()
+        self.assertNotIn("sampled",rows[0])
