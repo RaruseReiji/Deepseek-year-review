@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from history_io import CST, merge, period, save
+from metrics import past_notices
 from report import measure, render, words, topics
 
 YEAR = datetime.now(CST).year
@@ -123,6 +124,7 @@ def run(argv):
         if not chats:
             raise ValueError("所选日期没有消息，请检查年份或日期范围")
         stats, extra, users, answers = measure(chats)
+        extra["往年提示"] = past_notices(history, start, end)
         rows = [dict(date=c["date"], title=c.get("title") or "无标题", id=c["id"]) for c in chats]
     print(label, stats)
     if not argv:

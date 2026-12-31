@@ -243,3 +243,32 @@ class TestReview(unittest.TestCase):
         for score in range(6):
             result = parse(json.dumps(dict(summary="比较两版文字",tags=[],score=score,important=score<4)))
             self.assertEqual(result["important"],score>=4)
+
+    def test_notice_cards(self):
+        from report import notice_cards
+        extra = {"错误提示":{}, "每日提示":{"繁忙":{}, "拒答":{}}}
+        self.assertEqual(notice_cards(extra,0,"2026"),("",[]))
+        html,md = notice_cards(extra,4,"2026")
+        self.assertIn("从未放弃",html)
+        self.assertNotIn("0 次",html)
+        self.assertNotIn("对照",html)
+        for busy,refused in ((1,0),(0,1),(1,2)):
+            extra["错误提示"] = {"繁忙":busy,"拒答":refused}
+            html,md = notice_cards(extra,5,"2026")
+            for text in [html,"".join(md)]:
+                self.assertEqual("真的很忙" in text,bool(busy))
+                self.assertEqual("问些啥" in text,bool(refused))
+                self.assertNotIn("0 次",text)
+
+    def test_year_comparison(self):
+        from metrics import past_notices
+        from report import notice_cards
+        rows=[dict(messages=[dict(inserted_at="2024-01-01",role="ASSISTANT",
+                    fragments=[dict(type="TEMPLATE_RESPONSE",content="服务器繁忙，请稍后再试")])])]
+        self.assertIsNone(past_notices(rows,"2026-01-01","2026-02-01"))
+        self.assertIsNone(past_notices(rows,"2024-01-01","2024-12-31"))
+        prev=past_notices(rows,"2026-01-01","2026-12-31")
+        html,md=notice_cards({"往年提示":prev,"错误提示":{}},1,"2026")
+        for text in [html,"".join(md)]:
+            self.assertIn("2024",text)
+            self.assertIn("从 1 次到 0 次",text)

@@ -106,6 +106,38 @@ def topics(rows, extra):
         extra[k] = dict(bucket.most_common())
 
 
+def notice_cards(extra, answers, label):
+    cards, notes = [], []
+    if not answers:
+        return "", notes
+    prior = extra.get("往年提示")
+    counts = extra["错误提示"]
+    for key, quote, remark in [("繁忙","服务器繁忙，请稍后再试","D老师真的很忙啊！"),
+                               ("拒答","你好，这个问题我暂时无法回答","所以你平时在问些啥？")]:
+        n = counts.get(key, 0)
+        if not n:
+            continue
+        notes.append(f"“{quote}” {n} 次，{remark}")
+        chart = "<details><summary>按日期查看</summary>"+bars(extra["每日提示"][key],366)+"</details>"
+        cards.append(f'<div><b>“{quote}”</b><p><strong>{n}</strong> 次，{remark}</p>{chart}</div>')
+    if not cards:
+        when = "这一年" if label.isdigit() else "这段时间"
+        title = f"{when}，D老师从未放弃过你。"
+        line = "“服务器繁忙”和“暂时无法回答”，这两句一次也没出现。"
+        notes.append(f"**{title}**　{line}")
+        cards.append(f'<div class="all-clear"><b>{title}</b><p>{line}</p></div>')
+    if prior:
+        old = prior["错误提示"]
+        parts = [f"“{name}”从 {old.get(k,0)} 次到 {counts.get(k,0)} 次"
+                 for k,name in (("繁忙","服务器繁忙"),("拒答","暂时无法回答"))
+                 if old.get(k,0) or counts.get(k,0)]
+        if parts:
+            line = f'对照 {prior["年份"]} 年的聊天记录，' + "，".join(parts) + "。"
+            notes.append(line)
+            cards.append(f'<small>{escape(line)}</small>')
+    return '<div class="quotes">' + "".join(cards) + '</div>', notes
+
+
 def render(out, label, stats, extra, rows, essay):
     out.mkdir(parents=True, exist_ok=True)
     topics(rows, extra)
@@ -135,15 +167,8 @@ def render(out, label, stats, extra, rows, essay):
         md.append(f"- **{name}**　{title}，{value}")
     records.append(f'<div><small>最常出现主题</small><a href="#topics">{escape(top[0])} ↗</a><b>{top[1]} 次</b></div>')
     md.append(f"- **最常出现主题**　{escape(top[0])}（{top[1]} 次）")
-    quips = []
-    for key,quote,remark in [("繁忙","服务器繁忙，请稍后再试","D老师真的很忙啊！"),
-                             ("拒答","你好，这个问题我暂时无法回答","所以你平时在问些啥？")]:
-        n = extra["错误提示"].get(key,0)
-        md.append(f"“{quote}” {n} 次，{remark}")
-        chart = ""
-        if n:
-            chart = "<details><summary>按日期查看</summary>"+bars(extra["每日提示"][key],366)+"</details>"
-        quips.append(f'<div><b>“{quote}”</b><p><strong>{n}</strong> 次，{remark}</p>{chart}</div>')
+    quips, notes = notice_cards(extra, stats["回答"], label)
+    md.extend(notes)
     md.append("## 二、使用行为与偏好分析")
     modules = []
     for index,(name,desc,charts) in enumerate([
@@ -213,7 +238,7 @@ def render(out, label, stats, extra, rows, essay):
 <nav><a href="#overview">年度概览</a><a href="#behavior">行为与偏好</a>
 {'<a href="#story">D老师的信</a>' if essay else ''}<a href="#list">对话时间线</a></nav>
 <main><section id="overview"><h2>一、年度概览</h2><div class="metrics">{cards}</div>
-<div class="records">{"".join(records)}</div><div class="quotes">{"".join(quips)}</div>
+<div class="records">{"".join(records)}</div>{quips}
 <h4>每月提问量</h4>{monthplot(stats["月度提问"])}
 <details><summary>按小时查看提问量</summary>{monthplot({str(i).zfill(2):extra["时段提问"].get(str(i).zfill(2),0) for i in range(24)}, True)}</details></section>
 <section id="behavior"><h2>二、使用行为与偏好分析</h2>{"".join(modules)}</section>

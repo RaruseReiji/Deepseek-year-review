@@ -41,6 +41,32 @@ def records(chats):
     return best
 
 
+def notices(text):
+    if re.search(r"服务器繁忙[，,]?\s*请稍后再试", text):
+        yield "繁忙"
+    if re.search("你好，这个问题我暂时无法回答|对不起，我还没有学会如何思考这类问题", text):
+        yield "拒答"
+
+
+def past_notices(history, start, end):
+    """Use only the nearest earlier year with actual replies, for annual reports."""
+    if start[4:] != "-01-01" or end != start[:4] + "-12-31":
+        return None
+    counts = {}
+    for chat in history:
+        for m in chat["messages"]:
+            year = m["inserted_at"][:4]
+            if m["role"] != "ASSISTANT" or year >= start[:4]:
+                continue
+            text = body(m).strip()
+            if text:
+                counts.setdefault(year, Counter()).update(notices(text))
+    if counts:
+        year = max(counts)
+        return {"年份": year, "错误提示": dict(counts[year])}
+    return None
+
+
 def measure(chats):
     users, answers, files = [], [], []
     sites, models, errors, branches, modes = (Counter() for _ in range(5))
@@ -65,11 +91,9 @@ def measure(chats):
                 text = body(m).strip()
                 if text:
                     answers.append(m)
-                for name, pattern in (("繁忙", r"服务器繁忙[，,]?\s*请稍后再试"),
-                                      ("拒答", "你好，这个问题我暂时无法回答|对不起，我还没有学会如何思考这类问题")):
-                    if re.search(pattern, text):
-                        errors[name] += 1
-                        days[name][m["inserted_at"][:10]] += 1
+                for name in notices(text):
+                    errors[name] += 1
+                    days[name][m["inserted_at"][:10]] += 1
             attached = []
             for f in m["fragments"]:
                 if f["type"] == "FILE":
