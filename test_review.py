@@ -176,3 +176,16 @@ class TestReview(unittest.TestCase):
             merge.assert_not_called()
             factory.return_value.summarize.assert_not_called()
             factory.return_value.report.assert_called_once()
+
+    def test_fold_highlights_without_losing_sessions(self):
+        from highlights import focus_groups
+        def entry(title, summary, date="2026-02-01", important=True):
+            return dict(title=title, summary=summary, date=date, important=important, tags=["开发"])
+        rows = [entry("编辑器故障","编辑器启动失败排查"),
+                entry("新话题","编辑器启动失败排查",important=False),
+                entry("编辑器重启","编辑器启动失败排查"),
+                entry("编辑器故障","编辑器启动失败排查","2026-02-02"),
+                entry("Python 安装","Python 安装模块时遇到依赖冲突"),
+                entry("Python 画图","Python 绘制折线图与背景配色")]
+        self.assertEqual(focus_groups(rows), [[1,3],[4],[5],[6]])
+        self.assertEqual(sum(r["important"] for r in rows),5)

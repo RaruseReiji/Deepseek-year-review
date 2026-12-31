@@ -6,6 +6,7 @@ from html import escape
 from pathlib import Path
 from history_io import save
 from metrics import measure, words
+from highlights import focus_groups
 
 PALETTE = ["#193eb7", "#ff805c", "#f4c641", "#53b9a4", "#93aaf8", "#ac6b9b", "#59829d", "#bcc3cf"]
 
@@ -172,6 +173,10 @@ def render(out, label, stats, extra, rows, essay):
     (out/"年度回顾.md").write_text("\n\n".join(md),encoding="utf8")
     timeline = ("四" if essay else "三")+"、全年对话时间线摘要"
     md.append("## "+timeline)
+    groups = focus_groups(rows)
+    count = sum(map(len, groups))
+    leaders = {g[0]:g for g in groups if len(g)>1}
+    followers = {i for g in groups for i in g[1:]}
     items = []
     for i,r in enumerate(rows,1):
         mark = "★ " if r.get("important") else ""
@@ -179,8 +184,22 @@ def render(out, label, stats, extra, rows, essay):
         desc = r.get("detail") or r.get("summary","")
         tags = " / ".join(r.get("tags",[])+[s for s,k in [("联网","has_search"),("附件","has_file")] if r[k]])
         md.extend(["### "+escape(title),escape(tags),escape(desc)])
-        items.append(f'<details id="c{i}" class="{"star" if mark else "normal"}"><summary>{escape(title)}</summary>'
-                     f'<small>{escape(tags)}</small><p>{escape(desc)}</p></details>')
+        style = "normal" if not mark else ("star follow" if i in followers else "star")
+        badge = more = ""
+        if i in leaders:
+            members = leaders[i]
+            badge = f'<span class="group-count">{len(members)} 个会话</span>'
+            children = []
+            seen = {desc}
+            for j in members[1:]:
+                other = rows[j-1]
+                body = other.get("detail") or other.get("summary","")
+                note = "与上方摘要相同" if body in seen else escape(body)
+                seen.add(body)
+                children.append(f'<details><summary>#{j} · {escape(other["title"])}</summary><p>{note}</p></details>')
+            more = '<div class="continuations"><small>同日相关会话</small>' + "".join(children) + "</div>"
+        items.append(f'<details id="c{i}" class="{style}"><summary>{escape(title)}{badge}</summary>'
+                     f'<small>{escape(tags)}</small><p>{escape(desc)}</p>{more}</details>')
     (out/"report.md").write_text("\n\n".join(md),encoding="utf8")
     css = Path(__file__).with_name("report.css").read_text(encoding="utf8")
     html = f"""<!doctype html><html lang="zh"><meta charset="utf-8">
@@ -197,5 +216,6 @@ def render(out, label, stats, extra, rows, essay):
 <details><summary>按小时查看提问量</summary>{monthplot({str(i).zfill(2):extra["时段提问"].get(str(i).zfill(2),0) for i in range(24)}, True)}</details></section>
 <section id="behavior"><h2>二、使用行为与偏好分析</h2>{"".join(modules)}</section>
 {story}<section id="list"><h2>{timeline}</h2><input type="checkbox" id="focus"><label for="focus">只看 ★ 重点会话</label>
+<small class="focus-info">{count} 个会话 · {len(groups)} 组　展开查看同日相关会话</small>
 {"".join(items)}</section></main></html>"""
     (out/"report.html").write_text(html, encoding="utf8")
