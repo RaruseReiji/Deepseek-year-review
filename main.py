@@ -1,5 +1,6 @@
 """DeepSeek Year Review 2.0.0"""
 import argparse
+import json
 import getpass
 import os
 import sys
@@ -8,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from history_io import CST, merge, period, save
-from report import measure, render, words
+from report import measure, render, words, topics
 
 YEAR = datetime.now(CST).year
 PROVIDERS = {
@@ -29,7 +30,10 @@ def options(argv):
     parser.add_argument("--ai", action="store_true", help="发送筛选后的提问给模型，可能收费")
     parser.add_argument("--provider", choices=PROVIDERS, default="deepseek")
     parser.add_argument("--base-url", help="仅 custom 使用")
-    parser.add_argument("--model")
+    parser.add_argument("--model", "--summary-model", help="逐条摘要与重点扩写模型")
+    parser.add_argument("--letter-model", help="同一供应商的写信模型，DeepSeek 默认 Flash")
+    parser.add_argument("--previous-letter", type=Path, help="可选，发送往年信件 Markdown 或 TXT")
+    parser.add_argument("--reuse", type=Path, help="直接使用已有 AI 报告目录，只写信")
     parser.add_argument("--context", type=int)
     parser.add_argument("--key-file", type=Path)
     parser.add_argument("--workers", type=int, default=5)
@@ -43,13 +47,20 @@ def options(argv):
     if not argv:
         print("DeepSeek 年度回顾  2.0.0\n输入路径后按回车，可多次添加。直接回车结束选择。")
         while True:
-            path = input("ZIP / 文件夹 / JSON > ").strip().strip("\"'")
+            path = input("ZIP / 文件夹 / JSON（输入 R 复用摘要） > ").strip().strip("\"'")
             if not path:
+                break
+            if not a.paths and path.lower() == "r":
+                a.reuse = Path(input("已有 AI 报告目录 > ").strip().strip("\"'"))
                 break
             a.paths.append(path)
         a.year = int(input(f"年份 [{YEAR}] > ") or YEAR)
-        a.archive = input("保存所有年份的合并原文？[y/N] ").lower() == "y"
-    if not a.paths:
+        a.archive = not a.reuse and input("保存所有年份的合并原文？[y/N] ").lower() == "y"
+    if argv and (a.previous_letter or a.reuse) and not a.ai:
+        parser.error("复用摘要或导入旧信请显式指定 --ai")
+    if a.reuse and (a.paths or a.archive):
+        parser.error("--reuse 仅需要已有报告目录，不同时导入原始记录或归档")
+    if not a.paths and not a.reuse:
         parser.error("请指定至少一个导出文件或目录")
     return a
 
@@ -69,7 +80,32 @@ def writer(a, cache):
            else os.getenv(env) or getpass.getpass(f"{a.provider} API Key（隐藏输入）> ").strip())
     if not key:
         raise ValueError("未输入 API Key")
-    return Writer(key, base, a.model or model, a.context or context, cache, a.provider == "deepseek")
+    w = Writer(key, base, a.model or model, a.context or context, cache, a.provider == "deepseek")
+    w.letter_model = a.letter_model or ("deepseek-flash" if a.provider == "deepseek" else w.model)
+    return w
+
+
+def read_letter(path):
+    if not path:
+        return ""
+    if path.suffix.lower() not in (".md", ".txt", ".markdown"):
+        raise ValueError("请使用 Markdown 或 TXT 格式的往年信件")
+    text = path.read_text(encoding="utf-8-sig").strip()
+    if not text:
+        raise ValueError("往年信件为空")
+    return text
+
+
+def reuse(directory, start, end):
+    rows = json.loads((directory/"summary_results.json").read_bytes())
+    extra = json.loads((directory/"statistic_results.json").read_bytes())
+    if (not rows or len(rows) != extra.get("会话") or len(rows) != len(extra.get("会话事件", []))
+            or not all(start <= r["date"] <= end and "summary" in r for r in rows)
+            or not any("sampled" in r for r in rows)
+            or (extra.get("统计区间") and extra["统计区间"] != [start, end])):
+        raise ValueError("请核对已有 AI 报告的版本、日期范围和摘要数量")
+    keys = ("会话","提问","回答","提问天数","搜索次数","附件数","单个会话最多提问","最长会话跨度小时","月度提问")
+    return rows, {k:extra.pop(k) for k in keys}, extra
 
 
 def run(argv):
@@ -77,39 +113,66 @@ def run(argv):
     start = (a.start or date(a.year, 1, 1)).isoformat()
     end = (a.end or date(a.year, 12, 31)).isoformat()
     label = f"{start} 至 {end}" if a.start or a.end else str(a.year)
-    history, audit = merge(a.paths)
-    print("合并结果", audit)
-    chats = period(history, start, end)
-    if not chats:
-        raise ValueError("所选日期没有消息，请检查年份或日期范围")
-    stats, extra, users, answers = measure(chats)
+    if a.reuse:
+        rows, stats, extra = reuse(a.reuse, start, end)
+        print("复用已有摘要", len(rows))
+    else:
+        history, audit = merge(a.paths)
+        print("合并结果", audit)
+        chats = period(history, start, end)
+        if not chats:
+            raise ValueError("所选日期没有消息，请检查年份或日期范围")
+        stats, extra, users, answers = measure(chats)
+        rows = [dict(date=c["date"], title=c.get("title") or "无标题", id=c["id"]) for c in chats]
     print(label, stats)
     if not argv:
-        choice = input("1 本地统计（默认）  2 DeepSeek Flash  3 DeepSeek Pro  4 OpenAI  5 自定义 > ") or "1"
+        choice = input("1 本地统计（默认）  2 DeepSeek（摘要 Flash）  3 DeepSeek（摘要 Pro）  4 OpenAI  5 自定义 > ") or "1"
         if choice not in ("1","2","3","4","5"):
             raise ValueError("选项无效")
         a.provider = {"4":"openai", "5":"custom"}.get(choice, "deepseek")
         if choice == "3":
             a.model = "deepseek-v4-pro"
         if choice != "1":
-            print("将向所选服务发送提问文本和汇总，可能含隐私并产生费用。过滤不保证匿名。")
+            if a.provider == "deepseek":
+                pick = input("写信模型  1 Flash（默认）  2 Pro > ").strip()
+                if pick not in ("", "1", "2"):
+                    raise ValueError("写信模型选项无效")
+                a.letter_model = {"1":"deepseek-flash", "2":"deepseek-v4-pro"}.get(pick)
+            else:
+                if a.provider == "openai":
+                    a.model = input("摘要模型 ID [gpt-4o-mini] > ").strip() or None
+                a.letter_model = input("写信模型 ID（回车沿用摘要模型） > ").strip() or None
+            path = input("可选：往年信件 .md / .txt 路径（回车跳过） > ").strip().strip("\"'")
+            a.previous_letter = Path(path) if path else None
+            print("将向所选服务发送摘要、标题、统计和所选旧信全文。新生成摘要时还会发送过滤后的提问。可能含隐私并产生费用。")
             a.ai = input("继续联网？[y/N] ").lower() == "y"
+            if not a.ai:
+                return
+        elif a.reuse:
+            return
+    previous = read_letter(a.previous_letter)
     root = a.out or Path("AI_Annual_Report_" + label.replace(" 至 ", "_"))
     out = root / (a.provider if a.ai else "local")
-    save(root/"merge_stats.json", audit)
-    if a.archive:
-        save(root/"history.json", history)
-    rows = [dict(date=c["date"], title=c.get("title") or "无标题", id=c["id"]) for c in chats]
+    if not a.reuse:
+        save(root/"merge_stats.json", audit)
+        if a.archive:
+            save(root/"history.json", history)
+        print("正在统计高频词…")
+        extra.update(提问词频=words(users), 回复词频=words(answers))
+    extra["统计区间"] = [start, end]
     essay = ""
     if a.ai:
+        from review import letter_stats
         w = writer(a, root/"cache")
         try:
-            rows = w.summarize(chats, a.workers, a.focus/100)
-            essay = w.report(stats, rows)
+            if not a.reuse:
+                print("摘要模型", w.model)
+                rows = w.summarize(chats, a.workers, a.focus/100)
+            topics(rows, extra)
+            print("写信模型", w.letter_model, "已导入往年信件" if previous else "仅使用本期数据")
+            essay = w.report(letter_stats(label, stats, extra, rows), rows, previous)
         finally:
             w.client.close()
-    print("正在统计高频词…")
-    extra.update(提问词频=words(users), 回复词频=words(answers))
     render(out, label, stats, extra, rows, essay)
     print("报告已保存", (out/"report.html").resolve())
 

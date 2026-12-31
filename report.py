@@ -166,8 +166,9 @@ def render(out, label, stats, extra, rows, essay):
         modules.append(f'<h3{anchor}>{heading}</h3><p>{desc}</p><div class="grid">{"".join(panels)}</div>')
     story = ""
     if essay:
-        story = f'<section id="story"><h2>三、年度深度总结</h2>{prose(essay)}</section>'
-        md.extend(["## 三、年度深度总结", re.sub(r"(?m)^#+ ", "### ",essay)])
+        (out / f"{label}_AI_Annual_Report.md").write_text(essay, encoding="utf8")
+        story = f'<section id="story"><h2>三、D老师写给你的一封信</h2>{prose(essay)}</section>'
+        md.extend(["## 三、D老师写给你的一封信", re.sub(r"(?m)^#+ ", "### ",essay)])
     (out/"年度回顾.md").write_text("\n\n".join(md),encoding="utf8")
     timeline = ("四" if essay else "三")+"、全年对话时间线摘要"
     md.append("## "+timeline)
@@ -189,7 +190,7 @@ def render(out, label, stats, extra, rows, essay):
 <header><div><small>DEEPSEEK　 /　 YEAR IN REVIEW</small>
 <h1><em>{escape(label)}</em>对话年报</h1><p>这一年，有 {stats["提问天数"]} 天你向 D老师提了问题。</p></div>{cover()}</header>
 <nav><a href="#overview">年度概览</a><a href="#behavior">行为与偏好</a>
-{'<a href="#story">年度总结</a>' if essay else ''}<a href="#list">对话时间线</a></nav>
+{'<a href="#story">D老师的信</a>' if essay else ''}<a href="#list">对话时间线</a></nav>
 <main><section id="overview"><h2>一、年度概览</h2><div class="metrics">{cards}</div>
 <div class="records">{"".join(records)}</div><div class="quotes">{"".join(quips)}</div>
 <h4>每月提问量</h4>{monthplot(stats["月度提问"])}

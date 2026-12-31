@@ -132,3 +132,47 @@ class TestReview(unittest.TestCase):
         self.assertEqual(e["主题"],{"a":2,"b":1})
         self.assertEqual(e["联网主题"],{"a":1})
         self.assertEqual(e["文件主题"],{"b":1,"a":1})
+
+    def test_independent_flash_defaults(self):
+        from main import options, writer
+        key = self.root/"key"
+        key.write_text("dummy", encoding="utf8")
+        for opt, expected in [([], ("deepseek-flash","deepseek-flash")),
+                              (["--model","deepseek-v4-pro"], ("deepseek-v4-pro","deepseek-flash")),
+                              (["--letter-model","deepseek-v4-pro"], ("deepseek-flash","deepseek-v4-pro"))]:
+            args = options(["test.zip","--ai","--key-file",str(key),*opt])
+            w = writer(args,self.root)
+            self.addCleanup(w.client.close)
+            self.assertEqual((w.model,w.letter_model),expected)
+
+    def test_letter_import_and_isolation(self):
+        from main import read_letter
+        path = self.root/"old.md"
+        path.write_text("旧信测试内容",encoding="utf-8-sig")
+        w = Writer("dummy","https://example.invalid","flash",1000000,self.root,True)
+        self.addCleanup(w.client.close)
+        w.letter_model = "pro"
+        create = Mock()
+        w.client.chat.completions.create = create
+        res = create.return_value
+        res.choices = [Mock(finish_reason="stop")]
+        res.choices[0].message.content = "信件"
+        res.usage = None
+        rows=[dict(date="2026-01-01",important=True,summary="例子",tags=[],sampled=False)]
+        w.report({},rows)
+        w.report({},rows,read_letter(path))
+        self.assertEqual(create.call_count,2)
+        for i,call in enumerate(create.call_args_list):
+            self.assertEqual(call.kwargs["model"],"pro")
+            self.assertEqual(call.kwargs["extra_body"]["thinking"]["type"],"enabled")
+            self.assertEqual("旧信测试内容" in call.kwargs["messages"][1]["content"], bool(i))
+
+    def test_reuse_only(self):
+        from main import run
+        from unittest.mock import patch
+        with patch("main.reuse", return_value=([dict(tags=[])],{},dict(会话事件=[(0,0)]))), \
+             patch("main.writer") as factory, patch("main.render"), patch("main.merge") as merge:
+            run(["--ai","--reuse",str(self.root)])
+            merge.assert_not_called()
+            factory.return_value.summarize.assert_not_called()
+            factory.return_value.report.assert_called_once()

@@ -1,6 +1,6 @@
 # DeepSeek 年度回顾
 
-把多份 DeepSeek 导出合成一份可持续保存的历史，查看每月提问量、活跃时段、词云和会话时间线。开启 AI 后，报告还会串起一年的主要工作、兴趣和反复出现的选择。点击正文中的会话编号即可回看对应摘要。
+把多份 DeepSeek 导出合成一份可持续保存的历史，查看每月提问量、活跃时段、词云和会话时间线。开启 AI 后，报告还会串起一年的主要工作、兴趣和反复出现的选择。第三章收录 D老师写给你的信。
 
 [下载发行包](https://github.com/RaruseReiji/Deepseek-year-review/releases/latest) · [PDF 使用说明](README.pdf) · [DeepSeek 聊天](https://chat.deepseek.com/) · [API 管理](https://platform.deepseek.com/)
 
@@ -9,7 +9,7 @@
 1. 在 DeepSeek 网页的设置里申请导出数据。下载 ZIP 并保留原件。旧版的 conversations.json、新版 chat_sessions 目录和包含它们的文件夹都可以直接导入。
 2. 下载与系统及处理器匹配的压缩包，完整解压到可写目录。一般 Intel、AMD 电脑选 x64，Apple 芯片选 arm64。Windows 双击程序，macOS 与 Linux 在终端进入解压目录后运行下方命令。
 3. 每行输入或粘贴一份导出路径，回车确认。重复添加历年备份，最后空行结束。选择年份，决定是否另存所有年份的合并记录。
-4. 初次建议选择本地统计。核对数量后重新运行，选择 DeepSeek Flash、Pro、OpenAI 或自定义服务，确认联网后输入密钥。输入时屏幕不显示字符。
+4. 初次建议选择本地统计。核对数量后重新运行，选择 DeepSeek Flash、Pro、OpenAI 或自定义服务，再选写信模型。往年信件可留空。确认联网后输入密钥。
 5. 打开程序最后打印的 report.html。报告内含所有样式，可离线阅读。勾选「只看 ★ 重点会话」可快速浏览重点。
 
 ```sh
@@ -29,11 +29,11 @@ chmod +x deepseek_year_review
 
 ## AI 怎样分配篇幅
 
-默认使用 [DeepSeek Flash](https://api-docs.deepseek.com/quick_start/pricing/)，模型 ID 为 deepseek-flash，上下文按 1,000,000 tokens 配置。也可选 deepseek-v4-pro。两者通过 OpenAI Python SDK 调用，关闭思考模式。
+默认使用 [DeepSeek Flash](https://api-docs.deepseek.com/quick_start/pricing/)，模型 ID 为 deepseek-flash，上下文按 1,000,000 tokens 配置。也可选 deepseek-v4-pro。摘要和写信独立选择，均默认 Flash。摘要关闭思考，写信开启思考。
 
 - 初评为每条有可用文字的会话生成约 40 字摘要、标签、0–5 分和重点标记。没有提问正文或整条被过滤的会话仍留在时间线中。
 - 标记为重点且至少 4 分的会话按分数排序，默认最多扩写总会话数的 15%（向上取整），每条约 180 字。其余保留短摘要。长输入按 UTF-8 字节保留首尾，初评上限 24,000，扩写上限 96,000，受上下文进一步限制。
-- 最终回顾优先参考重点，同时纳入普通摘要。超出预算时分批归纳。编号和结论由模型生成，建议对照原始记录核实。出现错误时原命令重跑可复用成功结果。
+- 写信时会发送标题、摘要、标签、关键词和统计。可用 `--previous-letter 旧信.md` 一同发送旧信全文（UTF-8 Markdown 或 TXT），默认不读旧信。信件单独保存为 年份_AI_Annual_Report.md。
 
 ## 源码运行与自动化
 
@@ -44,11 +44,11 @@ python -m pip install -r requirements.txt
 python main.py
 python main.py old.zip new.zip --year 2026 --archive
 python main.py old.zip new.zip --year 2026 --ai --focus 15
-python main.py history.json --start 2026-01-01 --end 2026-06-30
+python main.py --ai --reuse 旧报告目录 --year 2026 --out 新目录
 python -m unittest -v
 ```
 
-提供输入路径后默认离线，添加 `--ai` 即授权联网。密钥优先读取 `--key-file` 指定的纯文本，其次为环境变量，最后隐藏输入。DeepSeek 使用 DEEPSEEK_API_KEY，OpenAI 使用 OPENAI_API_KEY。旧版 apikey.txt 需显式指定。不要把密钥写在命令行中。
+输入 R 或用 `--reuse` 指定含两个结果 JSON 的 AI 报告目录，只重新写信。用 `--summary-model` 和 `--letter-model` 分别指定同一供应商的模型 ID。添加 `--ai` 即授权联网。密钥优先读取 `--key-file` 指定的纯文本，其次为环境变量，最后隐藏输入。DeepSeek 使用 DEEPSEEK_API_KEY，OpenAI 使用 OPENAI_API_KEY。旧版 apikey.txt 需显式指定。不要把密钥写在命令行中。
 
 自定义服务使用 `--provider custom --base-url https://example.org/v1 --model 模型名 --context 32768`，密钥变量为 REVIEW_API_KEY。服务须兼容 Chat Completions 和 max_tokens。仅向可信服务提交数据，兼容性需自行核对。
 
