@@ -42,18 +42,16 @@ chmod +x deepseek_year_review
 ```sh
 python -m pip install -r requirements.txt
 python main.py
-python main.py old.zip new.zip --year 2026 --archive
-python main.py old.zip new.zip --year 2026 --ai --focus 15
+python main.py old.zip new.zip --year 2026 --archive --ai
 python main.py --ai --reuse 旧报告目录 --year 2026 --out 新目录
-python -m unittest -v
 ```
 
 输入 R 或用 `--reuse` 指定含两个结果 JSON 的 AI 报告目录，只重新写信。用 `--summary-model` 和 `--letter-model` 分别指定同一供应商的模型 ID。添加 `--ai` 即授权联网。密钥优先读取 `--key-file` 指定的纯文本，其次为环境变量，最后隐藏输入。DeepSeek 使用 DEEPSEEK_API_KEY，OpenAI 使用 OPENAI_API_KEY。旧版 apikey.txt 需显式指定。不要把密钥写在命令行中。
 
-自定义服务使用 `--provider custom --base-url https://example.org/v1 --model 模型名 --context 32768`，密钥变量为 REVIEW_API_KEY。服务须兼容 Chat Completions 和 max_tokens。仅向可信服务提交数据，兼容性需自行核对。
+自定义服务使用 `--provider custom --base-url https://example.org/v1 --model 模型名 --context 32768`，密钥变量为 REVIEW_API_KEY。服务须兼容 Chat Completions 和 max_tokens。若服务支持 DeepSeek 思考开关和 JSON 模式，可加 `--deepseek-options`。仅向可信服务提交数据。
 
 ## 文件与发布
 
 输出位于当前工作目录的 AI_Annual_Report_年份，可用 `--out` 修改。merge_stats.json 记录合并情况，开启归档后生成 history.json。local 或供应商子目录包含 HTML、Markdown、统计与摘要 JSON。重跑覆盖同名结果，如需对比请指定不同目录。
 
-2.0.0 新增多份导入、重点扩写、断点缓存与多平台构建。推送 main 或手动运行工作流可构建六个平台包，推送 v 开头的标签会在构建全部成功后发布。项目采用 [MIT 许可证](LICENSE)。
+推送 main 或手动运行工作流可构建六个平台包，推送 v 开头的标签会在构建全部成功后发布。项目采用 [MIT 许可证](LICENSE)。

@@ -272,3 +272,24 @@ class TestReview(unittest.TestCase):
         for text in [html,"".join(md)]:
             self.assertIn("2024",text)
             self.assertIn("从 1 次到 0 次",text)
+
+    def test_custom_deepseek_options(self):
+        from main import options, writer
+        key = self.root/"key"
+        key.write_text("dummy", encoding="utf8")
+        args = ["example.zip","--ai","--provider","custom","--key-file",str(key),
+                "--base-url","https://example.invalid/v1","--model","custom-flash"]
+        for enabled in (False,True):
+            w = writer(options(args + (["--deepseek-options"] if enabled else [])), self.root)
+            self.addCleanup(w.client.close)
+            self.assertEqual((w.model,w.letter_model),("custom-flash","custom-flash"))
+            create = Mock()
+            w.client.chat.completions.create = create
+            res = create.return_value
+            res.choices = [Mock(finish_reason="stop")]
+            res.choices[0].message.content = '{"summary":"example","tags":[],"score":3,"important":false}'
+            res.usage = None
+            w.ask(SHORT,"test",350,True)
+            create.assert_called_once()
+            self.assertEqual("extra_body" in create.call_args.kwargs,enabled)
+            self.assertEqual("response_format" in create.call_args.kwargs,enabled)

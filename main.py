@@ -30,6 +30,7 @@ def options(argv):
     parser.add_argument("--archive", action="store_true", help="保存全年份合并记录")
     parser.add_argument("--ai", action="store_true", help="发送筛选后的提问给模型，可能收费")
     parser.add_argument("--provider", choices=PROVIDERS, default="deepseek")
+    parser.add_argument("--deepseek-options", action="store_true", help="自定义服务启用 DeepSeek thinking 和 JSON 参数")
     parser.add_argument("--base-url", help="仅 custom 使用")
     parser.add_argument("--model", "--summary-model", help="逐条摘要与重点扩写模型")
     parser.add_argument("--letter-model", help="同一供应商的写信模型，DeepSeek 默认 Flash")
@@ -43,6 +44,8 @@ def options(argv):
     a = parser.parse_args(argv)
     if not 0 <= a.focus <= 100 or not 1 <= a.workers <= 32:
         parser.error("扩写比例 0–100，并发 1–32")
+    if a.deepseek_options and a.provider != "custom":
+        parser.error("--deepseek-options 仅适用于自定义服务")
     if a.base_url and a.provider != "custom":
         parser.error("自定义地址请指定 --provider custom")
     if not argv:
@@ -73,6 +76,11 @@ def writer(a, cache):
         base = a.base_url or input("兼容接口 Base URL > ").strip()
         model = a.model or input("模型 ID > ").strip()
         url = urlsplit(base)
+        if not a.model:
+            if not a.deepseek_options:
+                a.deepseek_options = input("接口支持 DeepSeek 思考开关和 JSON 模式？[y/N] ").lower() == "y"
+            if a.context is None:
+                a.context = int(input("上下文长度 [32768] > ") or 32768)
         if (not model or not url.hostname or url.username or url.password or url.query or url.fragment
                 or not (url.scheme == "https" or
                         (url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")))):
@@ -81,7 +89,7 @@ def writer(a, cache):
            else os.getenv(env) or getpass.getpass(f"{a.provider} API Key（隐藏输入）> ").strip())
     if not key:
         raise ValueError("未输入 API Key")
-    w = Writer(key, base, a.model or model, a.context or context, cache, a.provider == "deepseek")
+    w = Writer(key, base, a.model or model, a.context or context, cache, a.provider == "deepseek" or a.deepseek_options)
     w.letter_model = a.letter_model or ("deepseek-flash" if a.provider == "deepseek" else w.model)
     return w
 

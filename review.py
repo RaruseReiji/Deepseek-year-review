@@ -161,7 +161,7 @@ class Writer:
         letter = task == FINAL
         model = self.letter_model if letter else self.model
         system = LETTER_SYSTEM if letter else SYSTEM
-        key = json.dumps([self.base, model, system, task, data, size, structured])
+        key = json.dumps([self.base, model, system, task, data, size, structured, self.deepseek])
         path = self.cache / (hashlib.sha256(key.encode()).hexdigest() + ".json")
         if path.exists():
             return json.loads(path.read_bytes())["result"]
