@@ -1,4 +1,4 @@
-"""Group related highlights for display only. Keep every source row intact."""
+"""Group related highlights for expansion, writing and display. Keep every source row intact."""
 import re
 import unicodedata
 
@@ -8,7 +8,7 @@ def features(row):
         text = unicodedata.normalize("NFKC", text).casefold()
         return re.sub(r"[\W_]+", "", text)
 
-    title = unicodedata.normalize("NFKC", row["title"]).casefold()
+    title = unicodedata.normalize("NFKC", row.get("title", "")).casefold()
     # Require corroboration beyond a shared product name or a general tag.
     names = set(re.findall(r"[a-z][a-z0-9α-ω.+-]{2,}", title))
     text = normalize(row.get("summary", ""))

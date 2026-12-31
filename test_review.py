@@ -84,7 +84,7 @@ class TestReview(unittest.TestCase):
         w.report({}, rows)
         data = w.ask.call_args.args[1]
         self.assertIn("[#1]",data)
-        self.assertIn("[#2]",data)
+        self.assertNotIn("[#2]",data)
 
     def test_cache(self):
         w = Writer("dummy", "https://example.invalid", "test", 32768, self.root, True)
@@ -189,3 +189,28 @@ class TestReview(unittest.TestCase):
                 entry("Python 画图","Python 绘制折线图与背景配色")]
         self.assertEqual(focus_groups(rows), [[1,3],[4],[5],[6]])
         self.assertEqual(sum(r["important"] for r in rows),5)
+
+    def test_shared_expansion_slot_and_legacy_letter(self):
+        from review import GROUP_LONG, letter_lines, letter_stats
+        w = Writer("dummy","https://example.invalid","test",32768,self.root,False)
+        self.addCleanup(w.client.close)
+        def fake(task, text, *args):
+            if task == SHORT:
+                return dict(score=5 if text=="two" else 4, important=True,
+                            summary="shared" if text!="three" else "different",tags=["tag"])
+            return "combined" if task==GROUP_LONG else "single"
+        w.ask=Mock(side_effect=fake)
+        chats=[sample(x,x) for x in ("one","two","three")]
+        rows=w.summarize(chats,1,.5)
+        self.assertEqual(rows[0]["group_detail"],"combined")
+        self.assertNotIn("detail",rows[1])
+        self.assertEqual(rows[2]["detail"],"single")
+        self.assertEqual(len(list(letter_lines(rows))),2)
+        self.assertEqual(letter_stats("2026",{"提问":3},{},rows)["主题（同组只计一次）"],{"tag":2})
+        rows[0].pop("group_detail")
+        rows[0]["detail"],rows[1]["detail"]="older","higher"
+        lines=list(letter_lines(rows))
+        self.assertEqual(len(lines),2)
+        self.assertIn("higher",lines[0])
+        self.assertNotIn("older",lines[0])
+        self.assertEqual(measure(chats)[0]["提问"],3)

@@ -182,6 +182,8 @@ def render(out, label, stats, extra, rows, essay):
         mark = "★ " if r.get("important") else ""
         title = mark + f"#{i} · " + r["date"] + " · " + r["title"]
         desc = r.get("detail") or r.get("summary","")
+        if i in leaders and r.get("group_detail"):
+            desc = "同组扩写 · " + r["group_detail"] + "\n\n本条摘要 · " + desc
         tags = " / ".join(r.get("tags",[])+[s for s,k in [("联网","has_search"),("附件","has_file")] if r[k]])
         md.extend(["### "+escape(title),escape(tags),escape(desc)])
         style = "normal" if not mark else ("star follow" if i in followers else "star")
