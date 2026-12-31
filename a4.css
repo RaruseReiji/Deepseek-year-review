@@ -1,0 +1,116 @@
+@page {
+  /* 定义标准 A4 尺寸及适当边距 */
+  size: A4;
+  margin: 1.5cm 2cm;
+}
+
+body {
+  font-family: "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  font-size: 11pt; /* 11pt适合清晰的纸质阅读 */
+  line-height: 1.5;
+  color: #333333;
+  margin: 0 auto;
+  max-width: 100%;
+}
+
+h1, h2, h3, h4 {
+  color: #222222;
+  page-break-after: avoid; /* 防止标题后意外翻页 */
+  margin-top: 1.2em;
+  margin-bottom: 0.6em;
+}
+
+h1 {
+  font-size: 20pt;
+  border-bottom: 2px solid #eaeaea;
+  padding-bottom: 8px;
+  text-align: center;
+}
+
+h2 {
+  font-size: 16pt;
+  border-bottom: 1px solid #eaeaea;
+  padding-bottom: 4px;
+}
+
+h3 {
+  font-size: 14pt;
+}
+
+p {
+  margin: 0.5em 0;
+  text-align: justify;
+}
+
+blockquote {
+  background-color: #f9f9f9;
+  border-left: 5px solid #0056b3;
+  margin: 1.5em 0;
+  padding: 0.5em 1em;
+  color: #555555;
+  page-break-inside: avoid; /* 防止提示框被跨页切断 */
+}
+
+/* 代码段样式优化 */
+pre {
+  background-color: #f5f5f5;
+  border: 1px solid #e0e0e0;
+  border-radius: 4px;
+  padding: 10px;
+  font-family: "Consolas", "Courier New", monospace;
+  font-size: 9.5pt;
+  white-space: pre-wrap; /* 允许代码超过宽度时换行，防止打印越界被裁 */
+  word-wrap: break-word;
+  page-break-inside: avoid;
+}
+
+code {
+  font-family: "Consolas", "Courier New", monospace;
+  background-color: #f9f2f4;
+  color: #c7254e;
+  padding: 2px 4px;
+  border-radius: 3px;
+  font-size: 10pt;
+}
+
+pre code {
+  color: #333;
+  background-color: transparent;
+  padding: 0;
+}
+
+/* 图片防跨页及最大宽容度 */
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1em auto;
+  border-radius: 5px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  page-break-inside: avoid;
+}
+
+/* 无序列表与有序列表 */
+ul, ol {
+  margin: 1em 0;
+  padding-left: 2em;
+}
+
+li {
+  margin-bottom: 0.3em;
+}
+
+/* A 标签链接去除下划线强化阅读 */
+a {
+  color: #0056b3;
+  text-decoration: none;
+}
+
+@media print {
+  a {
+    color: #000;
+  }
+  .page-break {
+    page-break-before: always;
+  }
+}

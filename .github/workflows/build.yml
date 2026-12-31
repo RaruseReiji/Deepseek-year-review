@@ -1,0 +1,137 @@
+name: Build executables
+
+on:
+  push:
+    branches: [ "main" ]
+    tags: [ "v*" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build ${{ matrix.artifact_name }}
+    runs-on: ${{ matrix.os }}
+    env:
+      PYTHONUTF8: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            architecture: x64
+            artifact_name: deepseek_year_review-windows-x64
+            executable_path: dist/deepseek_year_review.exe
+          - os: windows-11-arm
+            architecture: arm64
+            artifact_name: deepseek_year_review-windows-arm64
+            executable_path: dist/deepseek_year_review.exe
+          - os: macos-15-intel
+            architecture: x64
+            artifact_name: deepseek_year_review-macos-x64
+            executable_path: dist/deepseek_year_review
+          - os: macos-latest
+            architecture: arm64
+            artifact_name: deepseek_year_review-macos-arm64
+            executable_path: dist/deepseek_year_review
+          - os: ubuntu-24.04
+            architecture: x64
+            artifact_name: deepseek_year_review-linux-x64
+            executable_path: dist/deepseek_year_review
+          - os: ubuntu-24.04-arm
+            architecture: arm64
+            artifact_name: deepseek_year_review-linux-arm64
+            executable_path: dist/deepseek_year_review
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v6
+
+    - name: Set up Python 3.13
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.13'
+        architecture: ${{ matrix.architecture }}
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        python -m pip install -r requirements.txt pyinstaller==6.22.3
+
+    - name: Verify Python architecture
+      shell: python {0}
+      run: |
+        import platform
+        import struct
+        actual = platform.machine().lower()
+        expected = '${{ matrix.architecture }}'
+        aliases = {'x64': {'amd64', 'x86_64'}, 'arm64': {'arm64', 'aarch64'}}
+        assert struct.calcsize('P') == 8 and actual in aliases[expected], (actual, expected)
+
+    - name: Run offline tests
+      run: python -m unittest -v
+
+    - name: Build with PyInstaller
+      run: python -m PyInstaller --clean --onefile --python-option "X utf8" --add-data "report.css:." --collect-data jieba --name deepseek_year_review main.py
+
+    - name: Verify executable architecture and startup
+      shell: python {0}
+      run: |
+        from pathlib import Path
+        import struct
+        import subprocess
+        binary = Path('${{ matrix.executable_path }}').resolve()
+        header = binary.read_bytes()
+        if header[:2] == b'MZ':
+            offset = struct.unpack_from('<I', header, 0x3c)[0]
+            assert header[offset:offset + 4] == b'PE\0\0'
+            machine = struct.unpack_from('<H', header, offset + 4)[0]
+            actual = {0x8664: 'x64', 0xaa64: 'arm64'}[machine]
+        elif header[:4] == b'\x7fELF':
+            assert header[4:6] == b'\x02\x01', 'Expected 64-bit little-endian ELF'
+            machine = struct.unpack_from('<H', header, 18)[0]
+            actual = {62: 'x64', 183: 'arm64'}[machine]
+        else:
+            assert header[:4] == b'\xcf\xfa\xed\xfe', 'Expected 64-bit Mach-O'
+            machine = struct.unpack_from('<I', header, 4)[0]
+            actual = {0x01000007: 'x64', 0x0100000c: 'arm64'}[machine]
+        assert actual == '${{ matrix.architecture }}', actual
+        result = subprocess.run([str(binary), "--version"], input='b\n\n', capture_output=True,
+                                encoding='utf-8', timeout=60)
+        print(result.stdout)
+        print(result.stderr)
+        assert result.returncode == 0, result.returncode
+        assert 'DeepSeek Year Review' in result.stdout
+
+    - name: Package binary and manual
+      shell: python {0}
+      run: |
+        from pathlib import Path
+        from zipfile import ZipFile, ZIP_DEFLATED
+        with ZipFile('${{ matrix.artifact_name }}.zip', 'w', ZIP_DEFLATED) as z:
+            for item in ['${{ matrix.executable_path }}', 'README.pdf', 'LICENSE']:
+                z.write(item, Path(item).name)
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: ${{ matrix.artifact_name }}
+        path: ${{ matrix.artifact_name }}.zip
+        if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish all six builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(find packages -name '*.zip' | wc -l)" -eq 6
+          sha256sum packages/*.zip | sed 's|packages/||' > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes packages/*.zip SHA256SUMS.txt
