@@ -1,75 +1,77 @@
-"""Local statistics and self-contained HTML."""
-import logging
+"""Self-contained HTML and Markdown annual editions."""
 import re
+import math
 from collections import Counter
 from html import escape
 from pathlib import Path
+from history_io import save
+from metrics import measure, words
 
-from history_io import body, save
-
-
-def measure(chats):
-    users, answers, files, searches = [], [], [], []
-    sites, models, errors, branches = Counter(), Counter(), Counter(), Counter()
-    turns, spans = [], []
-    from datetime import datetime
-    for c in chats:
-        msgs = c["messages"]
-        spans.append((datetime.fromisoformat(msgs[-1]["inserted_at"]) -
-                      datetime.fromisoformat(msgs[0]["inserted_at"])).total_seconds())
-        turns.append(sum(m["role"] == "USER" for m in msgs))
-        children = Counter(str(m.get("parent_id")) for m in msgs)
-        for m in msgs:
-            (users if m["role"] == "USER" else answers).append(m)
-            if m.get("model"):
-                models[m["model"]] += 1
-            branches[m["role"]] += max(0, children[m["id"]]-1)
-            files.extend(m.get("files") or [])
-            if m["role"] == "ASSISTANT":
-                if "服务器繁忙" in body(m):
-                    errors["繁忙"] += 1
-                if re.search("暂时无法回答|还没有学会如何思考", body(m)):
-                    errors["拒答"] += 1
-            for f in m["fragments"]:
-                if f["type"] == "FILE":
-                    files.extend(f.get("files") or [])
-                if f["type"] in ("TOOL_SEARCH", "SEARCH"):
-                    searches.append(f)
-                    sites.update(r.get("site_name") or "未知" for r in f.get("results") or [])
-    dates = Counter(m["inserted_at"][:10] for m in users)
-    stats = dict(会话=len(chats), 提问=len(users), 回复节点=len(answers), 提问天数=len(dates),
-                 搜索次数=len(searches), 附件数=len(files), 单个会话最多提问=max(turns),
-                 最长会话跨度小时=round(max(spans)/3600, 1),
-                 月度提问=dict(sorted(Counter(m["inserted_at"][:7] for m in users).items())))
-    extra = dict(时段提问=Counter(m["inserted_at"][11:13] for m in users),
-                 搜索来源=dict(sites.most_common(15)), 搜索结果数=sum(sites.values()),
-                 模型标记=models, 文件类型=Counter(Path(f.get("file_name") or "").suffix or "未知" for f in files),
-                 错误提示=errors, 重答分支=branches["USER"], 追问分支=branches["ASSISTANT"])
-    return stats, extra, users, answers
+PALETTE = ["#193eb7", "#ff805c", "#f4c641", "#53b9a4", "#93aaf8", "#ac6b9b", "#59829d", "#bcc3cf"]
 
 
-def words(messages):
-    import jieba
-    jieba.setLogLevel(logging.ERROR)
-    ignored = set("这个 那个 可以 什么 一个 一些 需要 如何 以及 但是 我们 他们 可能 没有 进行 通过 使用 如果 是否 这样 因为 所以 不是 就是 问题 根据 比如 请问 这些 可以 其中 还是 然后 对于 还有 以下 非常 直接 相关 自己 你们 已经 现在 这里 怎么 应该 这种 情况 主要 其他 作为 http https com the and from".split())
-    freq = Counter()
-    for m in messages:
-        for w in jieba.cut(body(m).lower()):
-            if w not in ignored and re.fullmatch(r"[a-z\u4e00-\u9fff]{2,14}", w):
-                freq[w] += 1
-    return dict(freq.most_common(36))
+def cover():
+    stars = "".join(f'<path transform="translate({x} {y}) scale({s})" d="M0 -10 Q1 0 9 0 Q0 1 0 10 Q-1 0 -9 0 Q0 -1 0 -10" fill="#fff9db"/>'
+                    for x,y,s in [(90,93,1.4),(136,34,.65),(34,147,.6),(319,47,.8),(443,106,1.4),(383,20,.45),(206,62,.5),(473,48,.6)])
+    waves = "".join(f'<path d="M-20 {y} q60 -25 120 0 t120 0 t120 0 t120 0 t120 0" stroke="#aecaff" opacity=".68" stroke-width="1.4" fill="none"/>'
+                    for y in range(222,295,10))
+    return f"""<svg class="whale" viewBox="0 0 500 280" aria-hidden="true">
+    <circle cx="272" cy="134" r="108" fill="#ffd15a"/>{stars}
+    <path fill="#ebf4ff" d="M78 170 C82 114 180 89 262 126 S369 160 385 94 Q344 89 341 46 Q384 48 396 77 Q416 40 465 50 Q448 94 406 96 C383 201 266 239 135 209 Q68 202 78 170"/>
+    <path fill="#80abfa" d="M78 170 C82 114 180 89 262 126 S369 160 385 94 Q344 89 341 46 Q384 48 396 77 Q416 40 465 50 Q448 94 406 96 C371 178 291 164 226 161 Q126 150 78 170"/>
+    <path d="M78 171 Q125 192 168 165 M95 178 Q104 206 154 212 M116 180 Q126 206 181 216 M138 178 Q153 207 209 216 M157 173 Q179 204 238 215" stroke="#234ab9" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M207 159 Q265 166 313 206 Q239 214 207 159" fill="#4975de"/>
+    <circle cx="155" cy="149" r="6" fill="#0e235b"/><circle cx="157" cy="147" r="2" fill="white"/>
+    <path d="M159 99 Q156 57 122 61 M166 97 Q176 43 200 37 M164 90 L161 48" fill="none" stroke="#ebf4ff" stroke-width="5" stroke-linecap="round"/>
+    {waves}</svg>"""
 
 
-def bars(data):
+def bars(data, limit=10):
     peak = max(data.values(), default=0) or 1
-    return "".join(f'<div class="bar"><span>{escape(k)}</span><i style="width:{100*v/peak:.2f}%"></i><b>{v}</b></div>'
-                   for k, v in data.items())
+    return "".join(f'<div class="bar"><span>{escape(k)}</span><i><u style="width:{100*v/peak:.2f}%"></u></i><b>{v:,}</b></div>'
+                   for k,v in Counter(data).most_common(limit)) or "<p>暂无记录</p>"
+
+
+def pie(data):
+    if not data:
+        return "<p>今年没有上传过文件。</p>"
+    total = sum(data.values())
+    parts = Counter(data).most_common(7)
+    if len(parts) < len(data):
+        parts.append(("其他", total-sum(n for _,n in parts)))
+    slices, legend, pos = [], [], 0
+    for (k,n), color in zip(parts, PALETTE):
+        size = 100*n/total
+        slices.append(f"{color} {pos:.4f}% {pos+size:.4f}%")
+        legend.append(f'<div><i style="background:{color}"></i>{escape(k)}<b>{n} · {size:.1f}%</b></div>')
+        pos += size
+    return f'<div class="pie"><div style="background:conic-gradient({",".join(slices)})"><b>{total}</b></div><aside>{"".join(legend)}</aside></div>'
 
 
 def cloud(data):
-    peak = max(data.values(), default=1)
-    return "".join(f'<span title="{n}" style="font-size:{12+24*(n/peak)**.65:.1f}px">{escape(w)}</span> '
-                   for w, n in data.items())
+    """Pack words in a fixed SVG viewport using estimated glyph widths."""
+    boxes, labels = [], []
+    peak = max(data.values(), default=1) or 1
+    for i,(w,n) in enumerate(data.items()):
+        font = min(44, 10+34*(n/peak)**1.4)
+        units = sum(.69 if ord(x)<128 else 1 for x in w)
+        font = min(font, 365/units)
+        for attempt in range(2200):
+            if attempt in (700,1400):
+                font *= .8
+            a = attempt*.39+i*2.4
+            radius = (attempt%700)**.5
+            x,y = 210+7.6*radius*math.cos(a), 137+4.9*radius*math.sin(a)
+            dx,dy = font*units/2+4, font*.56+2
+            if x-dx<1 or x+dx>419 or y-dy<1 or y+dy>273:
+                continue
+            if any(abs(x-bx)<dx+bw and abs(y-by)<dy+bh for bx,by,bw,bh in boxes):
+                continue
+            boxes.append((x,y,dx,dy))
+            color = ("#183dba","#09255c","#c64c31","#336f89")[i%4]
+            labels.append(f'<text x="{x:.1f}" y="{y+font*.33:.1f}" font-size="{font:.1f}" fill="{color}" text-anchor="middle"><title>{n} 条消息</title>{escape(w)}</text>')
+            break
+    return f'<svg viewBox="0 0 420 274">{"".join(labels)}</svg>' if labels else "<p>暂无关键词</p>"
 
 
 def prose(text):
@@ -77,45 +79,122 @@ def prose(text):
     for line in text.splitlines():
         if not line.strip():
             continue
-        tag = "h2" if line.startswith("#") else "p"
+        tag = "h3" if line.startswith("#") else "p"
         line = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(line.lstrip("# ")))
-        line = re.sub(r"\[#(\d+)\]", r'<a href="#c\1">[#\1]</a>', line)
+        line = re.sub(r"\[#(\d+)\]", r'<a href="#c\1">#\1</a>', line)
         out.append(f"<{tag}>{line}</{tag}>")
     return "\n".join(out)
 
 
+def monthplot(data, hourly=False):
+    peak = max(data.values(), default=1) or 1
+    single = len({k[:4] for k in data}) == 1
+    return '<div class="months">' + "".join(
+        f'<div><b>{v}</b><i style="height:{92*v/peak:.1f}px"></i>{escape(k[5:] if single and not hourly else k)}{"时" if hourly else "月"}</div>'
+        for k,v in data.items()) + "</div>"
+
+
+def topics(rows, extra):
+    counts = [Counter() for _ in range(3)]
+    for r,(search,files) in zip(rows,extra["会话事件"]):
+        r.update(has_search=bool(search), has_file=bool(files))
+        for active, bucket in zip((True,search,files),counts):
+            if active:
+                bucket.update(dict.fromkeys(r.get("tags", []),1))
+    for k, bucket in zip(("主题","联网主题","文件主题"),counts):
+        extra[k] = dict(bucket.most_common())
+
+
 def render(out, label, stats, extra, rows, essay):
+    out.mkdir(parents=True, exist_ok=True)
+    topics(rows, extra)
     save(out/"statistic_results.json", {**stats, **extra})
     save(out/"summary_results.json", rows)
-    cards = "".join(f"<div><b>{v:,}</b>{k}</div>" for k, v in list(stats.items())[:6])
-    brief = " · ".join(f"{k} {v}" for k, v in list(stats.items())[:-1])
-    md = [f"# DeepSeek · {label}", brief, essay, "## 对话时间线"]
+    top = next(iter(extra["主题"].items()), ("暂无标签",0))
+    modes = extra["模式"]
+    metrics = [("总对话数",stats["会话"]),("总提问 / 回答数",f'{stats["提问"]} / {stats["回答"]}'),
+               ("深度思考 / 普通模式", f'{modes.get("深度思考",0)} / {modes.get("普通模式",0)}'),
+               ("联网搜索次数",stats["搜索次数"]),("上传文件总数",stats["附件数"])]
+    md = [f"# {label} · DeepSeek 对话年报", "## 一、年度概览",
+          "\n".join(f"- **{k}**　{v}" for k,v in metrics)]
+    cards = "".join(f'<div><span>{k}</span><b>{v}</b></div>' for k,v in metrics)
+    if modes.get("未知"):
+        md.append(f'另有 {modes["未知"]} 次提问未声明模式。')
+        cards += f'<small>{md[-1]}</small>'
+    records = []
+    for k,name,verb,unit in [("跨度","时间最长的对话","持续了","小时"),("轮数","交流轮数最多的对话","来回了","轮"),
+                             ("重问","重新提问最多的对话","重新问了","次"),("重答","要求D老师重新回答最多的对话","重新回答了","次")]:
+        r = extra["纪录"][k]
+        link = f'<a href="#c{r["index"]}">{escape(r["title"])} ↗</a>'
+        title = escape(r["title"])
+        if not r["value"] and k != "跨度":
+            link = title = "无"
+        value = f'{verb} {r["value"]} {unit}'
+        records.append(f'<div><small>{name}</small>{link}<b>{value}</b></div>')
+        md.append(f"- **{name}**　{title}，{value}")
+    records.append(f'<div><small>最常出现主题</small><a href="#topics">{escape(top[0])} ↗</a><b>{top[1]} 次</b></div>')
+    md.append(f"- **最常出现主题**　{escape(top[0])}（{top[1]} 次）")
+    quips = []
+    for key,quote,remark in [("繁忙","服务器繁忙，请稍后再试","D老师真的很忙啊！"),
+                             ("拒答","你好，这个问题我暂时无法回答","所以你平时在问些啥？")]:
+        n = extra["错误提示"].get(key,0)
+        md.append(f"“{quote}” {n} 次，{remark}")
+        chart = ""
+        if n:
+            chart = "<details><summary>按日期查看</summary>"+bars(extra["每日提示"][key],366)+"</details>"
+        quips.append(f'<div><b>“{quote}”</b><p><strong>{n}</strong> 次，{remark}</p>{chart}</div>')
+    md.append("## 二、使用行为与偏好分析")
+    modules = []
+    for index,(name,desc,charts) in enumerate([
+        ("提问与回答关键词","字号越大，提到这个词的消息越多。每条消息内的重复词只算一次。",
+         [("你的提问","提问词频",cloud),("D老师的回答","回复词频",cloud)]),
+        ("对话主题分布","按会话计数，一次对话可以涉及多个主题。",
+         [("最常聊的主题","主题",lambda d:bars(d,15))]),
+        ("联网搜索行为",f'{extra["联网会话"]} 个会话里发起了 {stats["搜索次数"]} 次搜索，返回 {extra["搜索结果数"]:,} 条结果。',
+         [("搜索来源 · 结果数","搜索来源",bars),("联网主题 · 会话数","联网主题",bars)]),
+        ("文件投喂",f'{extra["上传会话"]} 个会话，共上传 {stats["附件数"]} 个文件。',
+         [("文件类型","文件类型",pie),("文件主题 · 会话数","文件主题",bars)])],1):
+        heading = f"{index}. {name}"
+        md.extend(["### "+heading, desc])
+        panels = []
+        for title,key,plot in charts:
+            data = extra[key]
+            listing = "　".join(f"{escape(k)}（{n}）" for k,n in Counter(data).most_common(15)) or "暂无记录"
+            md.append(f"**{title}**　{listing}")
+            panels.append(f'<article><h4>{title}</h4>{plot(data)}</article>')
+        anchor = ' id="topics"' if index == 2 else ""
+        modules.append(f'<h3{anchor}>{heading}</h3><p>{desc}</p><div class="grid">{"".join(panels)}</div>')
+    story = ""
+    if essay:
+        story = f'<section id="story"><h2>三、年度深度总结</h2>{prose(essay)}</section>'
+        md.extend(["## 三、年度深度总结", re.sub(r"(?m)^#+ ", "### ",essay)])
+    (out/"年度回顾.md").write_text("\n\n".join(md),encoding="utf8")
+    timeline = ("四" if essay else "三")+"、全年对话时间线摘要"
+    md.append("## "+timeline)
     items = []
-    for i, r in enumerate(rows, 1):
+    for i,r in enumerate(rows,1):
         mark = "★ " if r.get("important") else ""
         title = mark + f"#{i} · " + r["date"] + " · " + r["title"]
-        desc = r.get("detail") or r.get("summary", "")
-        tags = " / ".join(r.get("tags", []))
-        md.extend(["### " + escape(title), escape(tags), escape(desc)])
+        desc = r.get("detail") or r.get("summary","")
+        tags = " / ".join(r.get("tags",[])+[s for s,k in [("联网","has_search"),("附件","has_file")] if r[k]])
+        md.extend(["### "+escape(title),escape(tags),escape(desc)])
         items.append(f'<details id="c{i}" class="{"star" if mark else "normal"}"><summary>{escape(title)}</summary>'
                      f'<small>{escape(tags)}</small><p>{escape(desc)}</p></details>')
-    (out/"report.md").write_text("\n\n".join(md), encoding="utf8")
+    (out/"report.md").write_text("\n\n".join(md),encoding="utf8")
     css = Path(__file__).with_name("report.css").read_text(encoding="utf8")
-    hours = {str(i).zfill(2):extra["时段提问"].get(str(i).zfill(2), 0) for i in range(24)}
-    detail = "　".join(escape(f"{k} {dict(v) if isinstance(v, Counter) else v}") for k,v in list(extra.items())[2:8])
     html = f"""<!doctype html><html lang="zh"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>{escape(label)} · DeepSeek 回顾</title><style>{css}</style>
-<header><small>DEEPSEEK　 /　 YEAR IN REVIEW</small><h1>{escape(label)} · 对话回顾</h1>
-<div class="cards">{cards}</div></header>
-<nav><a href="#trend">提问分布</a><a href="#story">年度回顾</a><a href="#list">对话时间线 ↘</a></nav>
-<section id="trend"><h2>每月提问</h2>{bars(stats["月度提问"])}
-<details><summary>查看时段、搜索与分支统计</summary>{bars(hours)}{bars(extra["搜索来源"])}<p>{detail}</p></details>
-<h2>提问中的高频词</h2>{cloud(extra["提问词频"])}
-<details><summary>展开回复词云</summary>{cloud(extra["回复词频"])}</details></section>
-<section id="story"><small>YEAR IN REVIEW　 /　 {"AI 生成，请核对原始记录" if essay else "仅本地统计"}</small>
-{prose(essay)}</section><section id="list"><h2>对话时间线</h2>
-<input type="checkbox" id="focus"><label for="focus">只看 ★ 重点会话</label>
-{"".join(items)}</section></html>"""
+<title>{escape(label)} · DeepSeek 对话年报</title><style>{css}</style>
+<header><div><small>DEEPSEEK　 /　 YEAR IN REVIEW</small>
+<h1><em>{escape(label)}</em>对话年报</h1><p>这一年，有 {stats["提问天数"]} 天你向 D老师提了问题。</p></div>{cover()}</header>
+<nav><a href="#overview">年度概览</a><a href="#behavior">行为与偏好</a>
+{'<a href="#story">年度总结</a>' if essay else ''}<a href="#list">对话时间线</a></nav>
+<main><section id="overview"><h2>一、年度概览</h2><div class="metrics">{cards}</div>
+<div class="records">{"".join(records)}</div><div class="quotes">{"".join(quips)}</div>
+<h4>每月提问量</h4>{monthplot(stats["月度提问"])}
+<details><summary>按小时查看提问量</summary>{monthplot({str(i).zfill(2):extra["时段提问"].get(str(i).zfill(2),0) for i in range(24)}, True)}</details></section>
+<section id="behavior"><h2>二、使用行为与偏好分析</h2>{"".join(modules)}</section>
+{story}<section id="list"><h2>{timeline}</h2><input type="checkbox" id="focus"><label for="focus">只看 ★ 重点会话</label>
+{"".join(items)}</section></main></html>"""
     (out/"report.html").write_text(html, encoding="utf8")

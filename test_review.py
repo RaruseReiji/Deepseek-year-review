@@ -99,3 +99,36 @@ class TestReview(unittest.TestCase):
             self.assertEqual(w.ask("task","input",100), "ok")
         self.assertEqual(create.call_count,1)
         self.assertEqual(create.call_args.kwargs["extra_body"]["thinking"]["type"],"disabled")
+
+    def test_word_cloud(self):
+        from metrics import words
+        text = ('一名医学生 医学生 <script>examanswer</script>'
+                '<tr><td type="paperitemlist">&nbsp;诊断</td></tr>'
+                '<score-partwise><type>quarter</type></score-partwise>')
+        freq = words(sample(text=text)["messages"])
+        self.assertEqual(freq["医学生"],1)
+        self.assertIn("诊断",freq)
+        self.assertFalse(set("名医 examanswer tr td type paperitemlist nbsp quarter".split()) & set(freq))
+
+    def test_branch_metrics(self):
+        c = sample()
+        msgs = c["messages"]
+        for k,parent,role in [(2,1,"ASSISTANT"),(3,1,"ASSISTANT"),(4,2,"USER"),
+                              (5,2,"USER"),(6,4,"ASSISTANT"),(7,5,"ASSISTANT")]:
+            fragment = "THINK" if k == 7 else ("RESPONSE" if role == "ASSISTANT" else "REQUEST")
+            msgs.append(dict(id=k,parent_id=parent,role=role,thinking_enabled=False,
+                             inserted_at=c["inserted_at"],fragments=[dict(type=fragment,content="test")]))
+        stats,extra,_,_ = measure([c])
+        self.assertEqual(stats["回答"],3)
+        self.assertEqual(extra["纪录"]["重问"]["value"],1)
+        self.assertEqual(extra["纪录"]["重答"]["value"],1)
+        self.assertEqual(extra["纪录"]["轮数"]["value"],2)
+        self.assertEqual(extra["模式"]["普通模式"],2)
+
+    def test_topic_events(self):
+        from report import topics
+        e={"会话事件":[(5,0),(0,2)]}
+        topics([dict(tags=["a","a"]),dict(tags=["b","a"])],e)
+        self.assertEqual(e["主题"],{"a":2,"b":1})
+        self.assertEqual(e["联网主题"],{"a":1})
+        self.assertEqual(e["文件主题"],{"b":1,"a":1})
