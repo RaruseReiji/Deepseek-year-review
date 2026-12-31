@@ -238,3 +238,8 @@ class TestReview(unittest.TestCase):
         rows = w.summarize([c],1,.15)
         w.ask.assert_not_called()
         self.assertNotIn("sampled",rows[0])
+
+    def test_score_consistency(self):
+        for score in range(6):
+            result = parse(json.dumps(dict(summary="比较两版文字",tags=[],score=score,important=score<4)))
+            self.assertEqual(result["important"],score>=4)
